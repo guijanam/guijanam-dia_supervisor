@@ -24,7 +24,7 @@ import {
   parseHolidayTurnRulesText,
   parseExcelFillColorsText,
   getJigeunKind,
-  getJigeunBadgeLabel,
+  getJigeunExcelBadgeLabel,
 } from "@/lib/types";
 import {
   getCalendarGrid,
@@ -763,7 +763,7 @@ export function AdminCalendar() {
           ? visibility.hideDayTurn
           : kind === "night" && visibility.hideNightTurn;
         const turn = hideDesignatedTurn && kind
-          ? getJigeunBadgeLabel(kind, displayTurn)
+          ? getJigeunExcelBadgeLabel(kind, displayTurn)
           : display
           ? display.substituted
             ? visibility.hideOriginalHolidayTurn
@@ -807,7 +807,7 @@ export function AdminCalendar() {
     // 열은 1~31일로 고정한다. 달마다 말일이 달라도 같은 열에 같은 '일' 이 온다.
     const maxDays = Math.max(...monthMaps.map((m) => m.dates.length));
     const dayNumbers = Array.from({ length: maxDays }, (_, i) => i + 1);
-    // 앞 4열: 이름(사번)·총휴무갯수·월·월휴무
+    // 앞 4열: 성명(사번)·월·휴무(그 달)·휴무합계(분기)
     const FIXED_COLS = 4;
 
     const wb = new ExcelJS.Workbook();
@@ -816,17 +816,17 @@ export function AdminCalendar() {
       const ws = wb.addWorksheet(pos);
       ws.columns = [
         { width: 22 },
-        { width: 11 },
         { width: 7 },
-        { width: 8 },
+        { width: 7 },
+        { width: 10 },
         ...dayNumbers.map(() => ({ width: 9 })),
       ];
 
       const headerRow = ws.addRow([
-        "이름",
-        "총휴무갯수",
+        "성명",
         "월",
-        "월휴무",
+        "휴무",
+        "휴무합계",
         ...dayNumbers.map((n) => `${n}일`),
       ]);
       headerRow.font = { bold: true };
@@ -849,12 +849,13 @@ export function AdminCalendar() {
           // 데이터 행: 월 라벨 + 그 달 휴무수 + 근무 칸.
           // (달마다 붙던 요일 행은 없앴다 — 열 머리글의 '1일~31일'로 충분하고,
           //  달이 늘어날수록 행이 두 배가 되어 보기 어려웠다.)
-          const monthLabel = `${Number(monthValues[mi].slice(5, 7))}월`;
+          // 월은 두 자리로 적는다(예: 01월).
+          const monthLabel = `${monthValues[mi].slice(5, 7)}월`;
           const row = ws.addRow([
-            "",
             "",
             monthLabel,
             monthRestTotal(totals),
+            "",
             ...dayNumbers.map((n) => cells[n - 1]?.text ?? ""),
           ]);
           row.alignment = { horizontal: "center", wrapText: true };
@@ -879,18 +880,18 @@ export function AdminCalendar() {
           });
         });
 
-        // 이름(사번)·분기 총휴무를 이 직원 블록 전체에 걸쳐 세로 병합.
+        // 성명(사번)·휴무합계(분기)를 이 직원 블록 전체에 걸쳐 세로 병합.
         const blockEnd = ws.rowCount;
         ws.getCell(blockStart, 1).value = emp.employee_number
           ? `${emp.staff_name}(${emp.employee_number})`
           : emp.staff_name;
         // 분기 목표(QUARTER_TARGET=24)와 비교하는 값. 분기휴무 검증 화면과 같은 공식.
-        ws.getCell(blockStart, 2).value = quarterTotal;
-        for (let col = 1; col <= 2; col++) {
+        ws.getCell(blockStart, 4).value = quarterTotal;
+        for (const col of [1, 4]) {
           ws.mergeCells(blockStart, col, blockEnd, col);
           ws.getCell(blockStart, col).alignment = {
             vertical: "middle",
-            horizontal: col === 1 ? "left" : "center",
+            horizontal: "center",
           };
         }
       }

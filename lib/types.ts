@@ -151,6 +151,13 @@ export function getJigeunBadgeLabel(kind: JigeunKind, turn?: string | null): str
   return turn === "휴72" ? "지(야)비" : "지(야)";
 }
 
+// 관리자 근무표 엑셀 전용 배지 텍스트. 야간 지정근무 휴71만 '지정(야)'로 적고,
+// 나머지는 화면 배지(getJigeunBadgeLabel)와 같다. 화면 표시에는 쓰지 않는다.
+export function getJigeunExcelBadgeLabel(kind: JigeunKind, turn?: string | null): string {
+  if (kind === "night" && turn === "휴71") return "지정(야)";
+  return getJigeunBadgeLabel(kind, turn);
+}
+
 // 화면에 지정근무('지(주)' / '지(야)')로 표시되는 날인지. 위 주석의 두 경로를
 // 모두 본다:
 //  1) 주간·야간 지정근무 번호 (getJigeunKind !== null)

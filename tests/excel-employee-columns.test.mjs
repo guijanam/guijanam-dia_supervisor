@@ -93,19 +93,24 @@ for (const quarterly of [false, true]) {
     });
     await run();
     const ws = workbook.getWorksheet("기관사");
-    assert.equal(ws.getCell("A1").value, "이름");
+    assert.equal(ws.getCell("A1").value, quarterly ? "성명" : "이름");
     assert.equal(ws.getCell("A2").value, "테스트직원(00123)");
-    assert.equal(ws.getCell("B1").value, "총휴무갯수");
-    assert.equal(ws.getCell("B2").value, quarterly ? 6 : 2);
+    if (quarterly) {
+      assert.deepEqual([1, 2, 3, 4].map((c) => ws.getCell(1, c).value), ["성명", "월", "휴무", "휴무합계"]);
+      assert.equal(ws.getCell("D2").value, 6);
+    } else {
+      assert.equal(ws.getCell("B1").value, "총휴무갯수");
+      assert.equal(ws.getCell("B2").value, 2);
+    }
     assert.equal(ws.columnCount, quarterly ? 5 : 3);
     assert.equal(ws.views[0].xSplit, quarterly ? 4 : 2);
     const dayCell = ws.getCell(2, quarterly ? 5 : 3);
     assert.equal(dayCell.value, "휴72 지(야)비");
     assert.equal(dayCell.fill.fgColor.argb, "FFCCEFFF");
     if (quarterly) {
-      assert.deepEqual(ws.model.merges.sort(), ["A2:A4", "B2:B4"]);
-      assert.equal(ws.getCell("C2").value, "10월");
-      assert.equal(ws.getCell("D2").value, 2);
+      assert.deepEqual(ws.model.merges.sort(), ["A2:A4", "D2:D4"]);
+      assert.equal(ws.getCell("B2").value, "10월");
+      assert.equal(ws.getCell("C2").value, 2);
     } else {
       assert.equal(ws.getCell("C1").font.color.argb, "FFFF0000");
     }

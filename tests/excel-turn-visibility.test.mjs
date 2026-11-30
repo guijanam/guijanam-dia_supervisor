@@ -85,8 +85,8 @@ test("숨김은 지근·지휴 신청 표기를 지우지 않고 연휴 치환 �
 
 test("분기 신청현황 시트의 근무번호에도 같은 숨김 선택을 적용한다", () => {
   const { getTurnDisplay } = require("../lib/schedule-utils.ts");
-  const { getJigeunKind, getJigeunBadgeLabel } = require("../lib/types.ts");
-  const run = exportFunction("buildRequestRoster", { getTurnDisplay, getJigeunKind, getJigeunBadgeLabel, jigeunTurns: args.jigeunTurns });
+  const { getJigeunKind, getJigeunExcelBadgeLabel } = require("../lib/types.ts");
+  const run = exportFunction("buildRequestRoster", { getTurnDisplay, getJigeunKind, getJigeunExcelBadgeLabel, jigeunTurns: args.jigeunTurns });
   const maps = { ...args.maps, specialByStaff: new Map(dates.map((date) => [`1|${date}`, "지근"])) };
   const employees = [{ staff_id: 1, staff_name: "테스트직원" }];
   const roster = run(maps, employees, { hideDayTurn: true, hideNightTurn: true, hideOriginalHolidayTurn: true });
@@ -122,4 +122,19 @@ test("월간·분기 실제 xlsx 다운로드에 선택한 표시 옵션을 전�
     assert.equal(hidden.getCell("B2").value, original.getCell("B2").value);
     for (let i = 0; i < 4; i++) assert.deepEqual(hidden.getCell(2, column + i).fill, original.getCell(2, column + i).fill);
   }
+});
+
+test("엑셀에서만 야간 지정근무 휴71을 지정(야)로 표시한다", () => {
+  const { getJigeunBadgeLabel } = require("../lib/types.ts");
+  const maps = {
+    ...args.maps,
+    regularByStaff: new Map(args.maps.regularByStaff).set(`1|${dates[3]}`, "휴71"),
+    displayByStaff: new Map(args.maps.displayByStaff).set(`1|${dates[3]}`, "휴71"),
+  };
+  const jigeunTurns = { dayTurns: ["60~"], nightTurns: ["휴71", "휴72"] };
+  const shown = buildEmployeeMonthCells({ ...args, maps, jigeunTurns });
+  assert.deepEqual(shown.cells.map((c) => c.text), ["60~ 지(주)", "휴72 지(야)비", "60\n휴77", "휴71 지정(야)"]);
+  const hidden = buildEmployeeMonthCells({ ...args, maps, jigeunTurns, visibility: { hideNightTurn: true } });
+  assert.equal(hidden.cells[3].text, "지정(야)");
+  assert.equal(getJigeunBadgeLabel("night", "휴71"), "지(야)");
 });

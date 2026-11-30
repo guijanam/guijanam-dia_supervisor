@@ -11,7 +11,7 @@ import type {
   HolidayTurnRule,
   JigeunTurnSettings,
 } from "@/lib/types";
-import { getJigeunKind, getJigeunBadgeLabel } from "@/lib/types";
+import { getJigeunKind, getJigeunExcelBadgeLabel } from "@/lib/types";
 import {
   getDayName,
   padDateRange,
@@ -216,7 +216,7 @@ export function buildEmployeeMonthCells(args: {
     // 두 줄로 적는다. 지근은 기존처럼 한 줄로 병기한다(예: 58(지근)).
     const text = !special
       ? kind
-        ? `${turnText ? `${turnText} ` : ""}${getJigeunBadgeLabel(kind, turn)}`
+        ? `${turnText ? `${turnText} ` : ""}${getJigeunExcelBadgeLabel(kind, turn)}`
         : turnText
       : special === "지휴"
         ? turnText
