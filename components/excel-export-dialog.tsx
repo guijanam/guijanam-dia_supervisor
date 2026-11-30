@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/dialog";
 
 const OPTIONS = [
-  { key: "hideDayTurn", label: "주간 지정근무", example: "60~ 지(주) → 지(주)" },
+  { key: "hideDayTurn", label: "주간 지정근무", example: "60~ 지정(주) → 지정(주)" },
   { key: "hideNightTurn", label: "야간 지정근무", example: "휴72 지(야)비 → 지(야)비" },
   { key: "hideOriginalHolidayTurn", label: "운휴대기", example: "60 / 휴77 → 휴77" },
 ] as const;

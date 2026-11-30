@@ -36,9 +36,9 @@ const args = {
 
 test("엑셀 안보임은 주간·야간·운휴대기 원래 번호만 숨기고 표기·집계·색상 판정을 보존한다", () => {
   const baseline = buildEmployeeMonthCells(args);
-  assert.deepEqual(baseline.cells.map((c) => c.text), ["60~ 지(주)", "휴72 지(야)비", "60\n휴77", "58"]);
+  assert.deepEqual(baseline.cells.map((c) => c.text), ["60~ 지정(주)", "휴72 지(야)비", "60\n휴77", "58"]);
   for (const [key, index, expected] of [
-    ["hideDayTurn", 0, "지(주)"],
+    ["hideDayTurn", 0, "지정(주)"],
     ["hideNightTurn", 1, "지(야)비"],
     ["hideOriginalHolidayTurn", 2, "휴77"],
   ]) {
@@ -90,7 +90,7 @@ test("분기 신청현황 시트의 근무번호에도 같은 숨김 선택을 �
   const maps = { ...args.maps, specialByStaff: new Map(dates.map((date) => [`1|${date}`, "지근"])) };
   const employees = [{ staff_id: 1, staff_name: "테스트직원" }];
   const roster = run(maps, employees, { hideDayTurn: true, hideNightTurn: true, hideOriginalHolidayTurn: true });
-  assert.deepEqual(dates.map((date) => roster.get(date).지근[0]), ["테스트직원(지(주))", "테스트직원(지(야)비)", "테스트직원(휴77)", "테스트직원(58)"]);
+  assert.deepEqual(dates.map((date) => roster.get(date).지근[0]), ["테스트직원(지정(주))", "테스트직원(지(야)비)", "테스트직원(휴77)", "테스트직원(58)"]);
 });
 
 test("월간·분기 실제 xlsx 다운로드에 선택한 표시 옵션을 전달하고 배경색·합계를 유지한다", async () => {
@@ -118,7 +118,7 @@ test("월간·분기 실제 xlsx 다운로드에 선택한 표시 옵션을 전�
     const column = quarterly ? 5 : 3;
     const original = files[0].getWorksheet("기관사");
     const hidden = files[1].getWorksheet("기관사");
-    assert.deepEqual([0, 1, 2, 3].map((i) => hidden.getCell(2, column + i).value), ["지(주)", "지(야)비", "휴77", "58"]);
+    assert.deepEqual([0, 1, 2, 3].map((i) => hidden.getCell(2, column + i).value), ["지정(주)", "지(야)비", "휴77", "58"]);
     assert.equal(hidden.getCell("B2").value, original.getCell("B2").value);
     for (let i = 0; i < 4; i++) assert.deepEqual(hidden.getCell(2, column + i).fill, original.getCell(2, column + i).fill);
   }
@@ -133,8 +133,14 @@ test("엑셀에서만 야간 지정근무 휴71을 지정(야)로 표시한다",
   };
   const jigeunTurns = { dayTurns: ["60~"], nightTurns: ["휴71", "휴72"] };
   const shown = buildEmployeeMonthCells({ ...args, maps, jigeunTurns });
-  assert.deepEqual(shown.cells.map((c) => c.text), ["60~ 지(주)", "휴72 지(야)비", "60\n휴77", "휴71 지정(야)"]);
+  assert.deepEqual(shown.cells.map((c) => c.text), ["60~ 지정(주)", "휴72 지(야)비", "60\n휴77", "휴71 지정(야)"]);
   const hidden = buildEmployeeMonthCells({ ...args, maps, jigeunTurns, visibility: { hideNightTurn: true } });
   assert.equal(hidden.cells[3].text, "지정(야)");
   assert.equal(getJigeunBadgeLabel("night", "휴71"), "지(야)");
+});
+
+test("주간 지정근무는 엑셀에서만 지정(주)로 표시한다", () => {
+  const { getJigeunBadgeLabel, getJigeunExcelBadgeLabel } = require("../lib/types.ts");
+  assert.equal(getJigeunExcelBadgeLabel("day", "60~"), "지정(주)");
+  assert.equal(getJigeunBadgeLabel("day", "60~"), "지(주)");
 });
