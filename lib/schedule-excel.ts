@@ -213,7 +213,8 @@ export function buildEmployeeMonthCells(args: {
         ? visibility.hideOriginalHolidayTurn ? substituted : `${rawTurn}\n${substituted}`
         : turn;
     // 지휴 신청 칸은 운휴대기와 같은 방식으로 원래근무(윗줄)/지휴(아랫줄)
-    // 두 줄로 적는다. 지근은 기존처럼 한 줄로 병기한다(예: 58(지근)).
+    // 두 줄로 적는다. 지근 신청 칸은 근무번호 없이 '지정(주)'만 적는다
+    // (예: 휴11(지근) → 지정(주)). 엑셀 표기만 바꾸고 집계·배경색은 그대로다.
     const text = !special
       ? kind
         ? `${turnText ? `${turnText} ` : ""}${getJigeunExcelBadgeLabel(kind, turn)}`
@@ -222,9 +223,7 @@ export function buildEmployeeMonthCells(args: {
         ? turnText
           ? `${turnText}\n${special}`
           : special
-        : turnText
-          ? `${turnText}(${special})`
-          : special;
+        : getJigeunExcelBadgeLabel("day");
 
     return {
       text,

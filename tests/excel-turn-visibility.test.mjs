@@ -79,7 +79,7 @@ test("숨김은 지근·지휴 신청 표기를 지우지 않고 연휴 치환 �
   };
   const baseline = buildEmployeeMonthCells({ ...args, maps });
   const hidden = buildEmployeeMonthCells({ ...args, maps, visibility: { hideDayTurn: true, hideNightTurn: true, hideOriginalHolidayTurn: true } });
-  assert.deepEqual(hidden.cells.map((c) => c.text), ["지근", "지휴", "지(야)~", "58"]);
+  assert.deepEqual(hidden.cells.map((c) => c.text), ["지정(주)", "지휴", "지(야)~", "58"]);
   assert.deepEqual(hidden.totals, baseline.totals);
 });
 
@@ -143,4 +143,18 @@ test("주간 지정근무는 엑셀에서만 지정(주)로 표시한다", () =>
   const { getJigeunBadgeLabel, getJigeunExcelBadgeLabel } = require("../lib/types.ts");
   assert.equal(getJigeunExcelBadgeLabel("day", "60~"), "지정(주)");
   assert.equal(getJigeunBadgeLabel("day", "60~"), "지(주)");
+});
+
+test("지근 신청 칸은 엑셀에서 근무번호 없이 지정(주)로만 표시한다", () => {
+  const maps = {
+    ...args.maps,
+    regularByStaff: new Map(args.maps.regularByStaff).set(`1|${dates[3]}`, "휴11"),
+    displayByStaff: new Map(args.maps.displayByStaff).set(`1|${dates[3]}`, "휴11"),
+    specialByStaff: new Map([[`1|${dates[1]}`, "지근"], [`1|${dates[3]}`, "지근"]]),
+  };
+  const result = buildEmployeeMonthCells({ ...args, maps });
+  assert.equal(result.cells[1].text, "지정(주)");
+  assert.equal(result.cells[3].text, "지정(주)");
+  assert.equal(result.cells[3].special, "지근");
+  assert.equal(result.totals.jigeunCount, 2);
 });
