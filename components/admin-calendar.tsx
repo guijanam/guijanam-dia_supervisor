@@ -827,7 +827,7 @@ export function AdminCalendar() {
         "월",
         "휴무",
         "휴무합계",
-        ...dayNumbers.map((n) => `${n}일`),
+        ...dayNumbers.map((n) => n),
       ]);
       headerRow.font = { bold: true };
       headerRow.alignment = { horizontal: "center" };
@@ -913,7 +913,7 @@ export function AdminCalendar() {
       const headerRow = ws.addRow([
         "월",
         "구분",
-        ...dayNumbers.map((n) => `${n}일`),
+        ...dayNumbers.map((n) => n),
       ]);
       headerRow.font = { bold: true };
       headerRow.alignment = { horizontal: "center" };

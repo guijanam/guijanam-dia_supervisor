@@ -96,7 +96,8 @@ for (const quarterly of [false, true]) {
     assert.equal(ws.getCell("A1").value, quarterly ? "성명" : "이름");
     assert.equal(ws.getCell("A2").value, "테스트직원(00123)");
     if (quarterly) {
-      assert.deepEqual([1, 2, 3, 4].map((c) => ws.getCell(1, c).value), ["성명", "월", "휴무", "휴무합계"]);
+      assert.deepEqual([1, 2, 3, 4, 5].map((c) => ws.getCell(1, c).value), ["성명", "월", "휴무", "휴무합계", 1]);
+      assert.equal(workbook.getWorksheet("기관사 신청현황").getCell(1, 3).value, 1);
       assert.equal(ws.getCell("D2").value, 6);
     } else {
       assert.equal(ws.getCell("B1").value, "총휴무갯수");
