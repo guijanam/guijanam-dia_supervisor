@@ -51,6 +51,8 @@ interface Props {
   weekendHolidayTurns: string[];
   jigeunTurns: JigeunTurnSettings;
   holidayTurnRules: HolidayTurnRule[];
+  // 다운로드 근무표 엑셀 전용 운휴대기 규칙. 비어 있으면 화면 규칙을 쓴다.
+  excelHolidayTurnRules: HolidayTurnRule[];
   excelColors: ExcelFillColors;
   officeName: string;
   extraDeadline: string | null;
@@ -66,6 +68,7 @@ export function JigeunCapSettings({
   weekendHolidayTurns,
   jigeunTurns,
   holidayTurnRules,
+  excelHolidayTurnRules,
   excelColors,
   officeName,
   extraDeadline,
@@ -93,6 +96,8 @@ export function JigeunCapSettings({
   const [draftHolidayRulesText, setDraftHolidayRulesText] = useState<string>(
     formatHolidayTurnRulesText(holidayTurnRules)
   );
+  const [draftExcelHolidayRulesText, setDraftExcelHolidayRulesText] =
+    useState<string>(formatHolidayTurnRulesText(excelHolidayTurnRules));
   const [draftExcelColors, setDraftExcelColors] =
     useState<ExcelFillColors>(excelColors);
   const [draftOfficeName, setDraftOfficeName] = useState<string>(officeName);
@@ -119,6 +124,9 @@ export function JigeunCapSettings({
       setDraftDayTurnsText(formatTurnsText(jigeunTurns.dayTurns));
       setDraftNightTurnsText(formatTurnsText(jigeunTurns.nightTurns));
       setDraftHolidayRulesText(formatHolidayTurnRulesText(holidayTurnRules));
+      setDraftExcelHolidayRulesText(
+        formatHolidayTurnRulesText(excelHolidayTurnRules)
+      );
       setDraftExcelColors(excelColors);
       setDraftOfficeName(officeName);
       setDraftExtraDeadline(extraDeadline ?? "");
@@ -134,6 +142,7 @@ export function JigeunCapSettings({
     weekendHolidayTurns,
     jigeunTurns,
     holidayTurnRules,
+    excelHolidayTurnRules,
     excelColors,
     officeName,
     extraDeadline,
@@ -156,7 +165,14 @@ export function JigeunCapSettings({
     // 연휴 근무 규칙은 형식이 깨지면 조용히 버려지므로 저장 전에 먼저 알린다.
     const ruleError = validateHolidayTurnRulesText(draftHolidayRulesText);
     if (ruleError) {
-      setError(ruleError);
+      setError(`운휴대기(화면): ${ruleError}`);
+      return;
+    }
+    const excelRuleError = validateHolidayTurnRulesText(
+      draftExcelHolidayRulesText
+    );
+    if (excelRuleError) {
+      setError(`운휴대기(엑셀): ${excelRuleError}`);
       return;
     }
 
@@ -241,6 +257,9 @@ export function JigeunCapSettings({
           jigeun_night_turns: formatTurnsText(normalizedNightTurns),
           holiday_turn_rules: formatHolidayTurnRulesText(
             normalizedHolidayRules
+          ),
+          excel_holiday_turn_rules: formatHolidayTurnRulesText(
+            parseHolidayTurnRulesText(draftExcelHolidayRulesText)
           ),
           excel_fill_colors: formatExcelFillColorsText(draftExcelColors),
           office_name: draftOfficeName.trim(),
@@ -523,7 +542,11 @@ export function JigeunCapSettings({
 
             <div className="flex flex-col gap-1 pt-2 border-t">
               <div className="flex items-start gap-3">
-                <label className="w-16 text-sm font-medium pt-2">운휴대기</label>
+                <label className="w-16 text-sm font-medium pt-2">
+                  운휴대기
+                  <br />
+                  (화면)
+                </label>
                 <Input
                   type="text"
                   className="h-9"
@@ -542,6 +565,27 @@ export function JigeunCapSettings({
                 <code>61,61~,휴14:휴79,지(야),지(야)~</code>. 앞 이틀 중 한쪽만
                 휴일이면 치환되지 않습니다. 표시만 바뀔 뿐 휴무/운휴/총휴 집계는
                 원래 근무번호 기준 그대로입니다.
+              </p>
+              <div className="flex items-start gap-3 pt-2">
+                <label className="w-16 text-sm font-medium pt-2">
+                  운휴대기
+                  <br />
+                  (엑셀)
+                </label>
+                <Input
+                  type="text"
+                  className="h-9"
+                  placeholder="비워 두면 화면 규칙을 그대로 씁니다"
+                  value={draftExcelHolidayRulesText}
+                  disabled={isSaving}
+                  onChange={(e) =>
+                    setDraftExcelHolidayRulesText(e.target.value)
+                  }
+                />
+              </div>
+              <p className="text-xs text-muted-foreground pl-[4.75rem]">
+                비워 두면 화면 규칙을 그대로 씁니다. 다운로드 근무표 엑셀(월간·분기)의
+                표기·배경색·휴무합계에 적용됩니다. 형식은 위 칸과 같습니다.
               </p>
             </div>
 

@@ -767,3 +767,18 @@ create trigger document_reads_guard_update
 drop policy if exists document_reads_update on public.document_reads;
 create policy document_reads_update on public.document_reads
   for update using (true) with check (true);
+
+-- ============================================================
+-- 27) 엑셀 전용 운휴대기 규칙 -----------------------------------
+--  화면(관리자·직원 달력)과 다운로드 근무표 엑셀(월간·분기)의 운휴대기 치환을
+--  따로 둔다. 형식은 holiday_turn_rules 와 같다.
+--  - 빈 문자열(기본값)이면 엑셀도 holiday_turn_rules 를 쓴다 — 설정 전에는
+--    기존과 같은 엑셀이 나온다.
+--  - 엑셀에서는 이 규칙의 치환 결과가 셀 표기·배경색·휴무 합계에 모두 반영된다.
+--    그래서 값을 넣으면 엑셀 휴무합계가 화면·분기휴무 검증과 다를 수 있다.
+--  - 신청 관리 화면의 월간 신청현황 엑셀은 holiday_turn_rules 를 그대로 쓴다.
+--  - 승무소별 Supabase 프로젝트마다 앱 배포 전에 실행해야 한다(컬럼이 없으면
+--    관리자 화면의 설정 조회가 실패한다).
+-- ============================================================
+alter table public.app_settings
+  add column if not exists excel_holiday_turn_rules text not null default '';

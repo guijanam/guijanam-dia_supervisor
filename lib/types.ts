@@ -73,6 +73,7 @@ export const DEFAULT_JIGEUN_CAPS: JigeunCaps = {
 // weekendHolidayTurns 는 주말/공휴일에 운휴로 집계되는 근무번호 목록(승무소별 상이).
 // jigeunTurns 는 요일/공휴일과 무관하게 지근으로 표시되는 주간/야간 근무번호 목록.
 // holidayTurnRules 는 연속 이틀이 모두 휴일일 때 표시만 바꾸는 근무번호 짝 규칙.
+// excelHolidayTurnRules 는 다운로드 근무표 엑셀 전용 규칙(비면 holidayTurnRules 사용).
 // officeName 은 이 배포가 담당하는 승무소명(교번 목록 접두사 필터).
 // extraRequest* 는 1차 마감 후 열리는 2차 신청 기간(추가 신청일) 설정 —
 // 지정 분기 합계가 24 가 아닌 직원에게만 '등록' 이 다시 열린다(삭제는 불가).
@@ -82,6 +83,7 @@ export interface AppSettings {
   weekendHolidayTurns: string[];
   jigeunTurns: JigeunTurnSettings;
   holidayTurnRules: HolidayTurnRule[];
+  excelHolidayTurnRules: HolidayTurnRule[];
   officeName: string;
   extraRequestDeadline: string | null;
   extraRequestYear: number | null;
@@ -237,6 +239,17 @@ export function parseHolidayTurnRulesText(
 
 export function formatHolidayTurnRulesText(rules: HolidayTurnRule[]): string {
   return rules.map((r) => `${r.from.join(",")}:${r.to.join(",")}`).join(";");
+}
+
+// 다운로드 근무표 엑셀(월간·분기)이 쓸 운휴대기 규칙.
+// 엑셀용 규칙(excel_holiday_turn_rules)이 비어 있으면 화면용 규칙을 그대로 쓴다 —
+// 설정하기 전에는 기존과 같은 엑셀이 나온다. 엑셀에서는 이 규칙의 치환 결과가
+// 셀 표기·배경색·휴무 합계에 모두 반영된다.
+export function resolveExcelHolidayTurnRules(
+  screenRules: HolidayTurnRule[],
+  excelRules: HolidayTurnRule[]
+): HolidayTurnRule[] {
+  return excelRules.length > 0 ? excelRules : screenRules;
 }
 
 // 관리자 저장 시 보여줄 검증 메시지. null 이면 통과.

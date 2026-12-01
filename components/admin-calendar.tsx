@@ -25,6 +25,7 @@ import {
   parseExcelFillColorsText,
   getJigeunKind,
   getJigeunExcelBadgeLabel,
+  resolveExcelHolidayTurnRules,
 } from "@/lib/types";
 import {
   getCalendarGrid,
@@ -126,6 +127,10 @@ export function AdminCalendar() {
   const [holidayTurnRules, setHolidayTurnRules] = useState<HolidayTurnRule[]>(
     DEFAULT_HOLIDAY_TURN_RULES
   );
+  // 다운로드 근무표 엑셀 전용 운휴대기 규칙. 비어 있으면 화면 규칙을 쓴다.
+  const [excelHolidayTurnRules, setExcelHolidayTurnRules] = useState<
+    HolidayTurnRule[]
+  >(DEFAULT_HOLIDAY_TURN_RULES);
   // 엑셀(월간·분기) 셀 배경색. 관리자 설정값이며 화면 색에는 쓰지 않는다.
   const [excelColors, setExcelColors] = useState<ExcelFillColors>(
     DEFAULT_EXCEL_FILL_COLORS
@@ -227,7 +232,7 @@ export function AdminCalendar() {
           supabase
             .from("app_settings")
             .select(
-              "jigeun_cap_weekday, jigeun_cap_saturday, jigeun_cap_sunday, jigeun_cap_holiday, weekend_holiday_turns, jigeun_day_turns, jigeun_night_turns, holiday_turn_rules, excel_fill_colors"
+              "jigeun_cap_weekday, jigeun_cap_saturday, jigeun_cap_sunday, jigeun_cap_holiday, weekend_holiday_turns, jigeun_day_turns, jigeun_night_turns, holiday_turn_rules, excel_holiday_turn_rules, excel_fill_colors"
             )
             .eq("id", 1)
             .maybeSingle(),
@@ -244,6 +249,7 @@ export function AdminCalendar() {
         jigeun_day_turns: string | null;
         jigeun_night_turns: string | null;
         holiday_turn_rules: string | null;
+        excel_holiday_turn_rules: string | null;
         excel_fill_colors: string | null;
       } | null;
       setCaps(
@@ -273,6 +279,11 @@ export function AdminCalendar() {
         ? parseHolidayTurnRulesText(s.holiday_turn_rules)
         : DEFAULT_HOLIDAY_TURN_RULES;
       setHolidayTurnRules(holidayRules);
+      setExcelHolidayTurnRules(
+        s
+          ? parseHolidayTurnRulesText(s.excel_holiday_turn_rules)
+          : DEFAULT_HOLIDAY_TURN_RULES
+      );
 
       // 연휴 짝 치환 판정에 필요 — holidays state 반영 전이라 로컬 Set 을 먼저 만든다.
       const holidaySet = new Set<string>(
@@ -657,7 +668,10 @@ export function AdminCalendar() {
   // 셀 텍스트·집계 규칙은 lib/schedule-excel 에서 분기 엑셀과 공유한다.
   const exportExcel = async (visibility?: ExcelTurnVisibility) => {
     const [maps, employees] = await Promise.all([
-      buildMonthMaps(monthValue, holidayTurnRules),
+      buildMonthMaps(
+        monthValue,
+        resolveExcelHolidayTurnRules(holidayTurnRules, excelHolidayTurnRules)
+      ),
       fetchExportEmployees(),
     ]);
     const { dates: allDates, holidaySet } = maps;
@@ -799,8 +813,13 @@ export function AdminCalendar() {
     const monthValues = quarterMonths(year, quarter).map((m) =>
       m.start.slice(0, 7)
     );
+    // 엑셀 전용 운휴대기 규칙(비면 화면 규칙). 표기·배경색·휴무 합계에 모두 쓰인다.
+    const excelRules = resolveExcelHolidayTurnRules(
+      holidayTurnRules,
+      excelHolidayTurnRules
+    );
     const [monthMaps, employees] = await Promise.all([
-      Promise.all(monthValues.map((mv) => buildMonthMaps(mv, holidayTurnRules))),
+      Promise.all(monthValues.map((mv) => buildMonthMaps(mv, excelRules))),
       fetchExportEmployees(),
     ]);
 

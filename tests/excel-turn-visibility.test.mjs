@@ -101,7 +101,7 @@ test("월간·분기 실제 xlsx 다운로드에 선택한 표시 옵션을 전�
     const files = [];
     const run = exportFunction(quarterly ? "exportQuarterExcel" : "exportExcel", {
       ExcelJS, POSITIONS: ["기관사"], monthValue: "2026-10", quarterInfo: { year: 2026, quarter: 4 },
-      holidayTurnRules: [], jigeunTurns: args.jigeunTurns, weekendHolidayTurns: [], excelColors: DEFAULT_EXCEL_FILL_COLORS,
+      holidayTurnRules: [], excelHolidayTurnRules: [], resolveExcelHolidayTurnRules: require("../lib/types.ts").resolveExcelHolidayTurnRules, jigeunTurns: args.jigeunTurns, weekendHolidayTurns: [], excelColors: DEFAULT_EXCEL_FILL_COLORS,
       buildMonthMaps: async () => args.maps,
       fetchExportEmployees: async () => [{ staff_id: 1, staff_name: "테스트직원", employee_number: "00123", staff_position: "기관사" }],
       quarterMonths: () => ["10", "11", "12"].map((month) => ({ start: `2026-${month}-01` })),
@@ -157,4 +157,37 @@ test("지근 신청 칸은 엑셀에서 근무번호 없이 지정(주)로만 �
   assert.equal(result.cells[3].text, "지정(주)");
   assert.equal(result.cells[3].special, "지근");
   assert.equal(result.totals.jigeunCount, 2);
+});
+
+test("엑셀용 운휴대기 규칙이 비면 화면 규칙을, 있으면 엑셀 규칙을 쓴다", () => {
+  const { resolveExcelHolidayTurnRules } = require("../lib/types.ts");
+  const screen = [{ from: ["58", "58~"], to: ["휴73", "휴74"] }];
+  const excel = [{ from: ["58", "58~"], to: ["휴75", "휴76"] }];
+  assert.equal(resolveExcelHolidayTurnRules(screen, []), screen);
+  assert.equal(resolveExcelHolidayTurnRules(screen, excel), excel);
+});
+
+test("월간·분기 근무표 엑셀은 엑셀용 운휴대기 규칙으로 근무를 치환한다", async () => {
+  const { DEFAULT_EXCEL_FILL_COLORS } = require("../lib/types.ts");
+  const { resolveExcelHolidayTurnRules } = require("../lib/types.ts");
+  const screenRules = [{ from: ["58", "58~"], to: ["휴73", "휴74"] }];
+  const excelRules = [{ from: ["58", "58~"], to: ["휴75", "휴76"] }];
+  for (const quarterly of [false, true]) {
+    for (const [excelHolidayTurnRules, expected] of [[excelRules, excelRules], [[], screenRules]]) {
+      const received = [];
+      const run = exportFunction(quarterly ? "exportQuarterExcel" : "exportExcel", {
+        ExcelJS, POSITIONS: ["기관사"], monthValue: "2026-10", quarterInfo: { year: 2026, quarter: 4 },
+        holidayTurnRules: screenRules, excelHolidayTurnRules, resolveExcelHolidayTurnRules,
+        jigeunTurns: args.jigeunTurns, weekendHolidayTurns: [], excelColors: DEFAULT_EXCEL_FILL_COLORS,
+        buildMonthMaps: async (_month, rules) => { received.push(rules); return args.maps; },
+        fetchExportEmployees: async () => [],
+        quarterMonths: () => ["10", "11", "12"].map((month) => ({ start: `2026-${month}-01` })),
+        buildEmployeeMonthCells, monthRestTotal: () => 0, getDayName: () => "일", getDayExcelColor: () => null,
+        getTurnExcelFill: () => null, buildRequestRoster: () => new Map(), downloadWorkbook: async () => {},
+      });
+      await run();
+      assert.ok(received.length > 0);
+      for (const rules of received) assert.equal(rules, expected);
+    }
+  }
 });
