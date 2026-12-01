@@ -26,6 +26,7 @@ import {
   getJigeunKind,
   getJigeunExcelBadgeLabel,
   resolveExcelHolidayTurnRules,
+  resolveExcelJigeunTurns,
 } from "@/lib/types";
 import {
   getCalendarGrid,
@@ -131,6 +132,8 @@ export function AdminCalendar() {
   const [excelHolidayTurnRules, setExcelHolidayTurnRules] = useState<
     HolidayTurnRule[]
   >(DEFAULT_HOLIDAY_TURN_RULES);
+  // 다운로드 근무표 엑셀 전용 야간 지정근무 번호. 비어 있으면 화면 값을 쓴다.
+  const [excelNightTurns, setExcelNightTurns] = useState<string[]>([]);
   // 엑셀(월간·분기) 셀 배경색. 관리자 설정값이며 화면 색에는 쓰지 않는다.
   const [excelColors, setExcelColors] = useState<ExcelFillColors>(
     DEFAULT_EXCEL_FILL_COLORS
@@ -232,7 +235,7 @@ export function AdminCalendar() {
           supabase
             .from("app_settings")
             .select(
-              "jigeun_cap_weekday, jigeun_cap_saturday, jigeun_cap_sunday, jigeun_cap_holiday, weekend_holiday_turns, jigeun_day_turns, jigeun_night_turns, holiday_turn_rules, excel_holiday_turn_rules, excel_fill_colors"
+              "jigeun_cap_weekday, jigeun_cap_saturday, jigeun_cap_sunday, jigeun_cap_holiday, weekend_holiday_turns, jigeun_day_turns, jigeun_night_turns, excel_jigeun_night_turns, holiday_turn_rules, excel_holiday_turn_rules, excel_fill_colors"
             )
             .eq("id", 1)
             .maybeSingle(),
@@ -248,6 +251,7 @@ export function AdminCalendar() {
         weekend_holiday_turns: string | null;
         jigeun_day_turns: string | null;
         jigeun_night_turns: string | null;
+        excel_jigeun_night_turns: string | null;
         holiday_turn_rules: string | null;
         excel_holiday_turn_rules: string | null;
         excel_fill_colors: string | null;
@@ -273,6 +277,7 @@ export function AdminCalendar() {
             }
           : DEFAULT_JIGEUN_TURNS
       );
+      setExcelNightTurns(s ? parseTurnsText(s.excel_jigeun_night_turns) : []);
       // 값이 없거나 깨져 있으면 parse 가 기본색을 돌려준다 — 엑셀은 항상 받아진다.
       setExcelColors(parseExcelFillColorsText(s?.excel_fill_colors));
       const holidayRules = s
@@ -667,6 +672,8 @@ export function AdminCalendar() {
   // 월간 근무표 엑셀: 직책별 시트, 행=직원, 열=해당 월 날짜.
   // 셀 텍스트·집계 규칙은 lib/schedule-excel 에서 분기 엑셀과 공유한다.
   const exportExcel = async (visibility?: ExcelTurnVisibility) => {
+    // 엑셀 전용 야간 지정근무(비면 화면 값). 표기·배경색·휴무 합계에 모두 쓰인다.
+    const excelJigeunTurns = resolveExcelJigeunTurns(jigeunTurns, excelNightTurns);
     const [maps, employees] = await Promise.all([
       buildMonthMaps(
         monthValue,
@@ -705,7 +712,7 @@ export function AdminCalendar() {
         const { cells, totals } = buildEmployeeMonthCells({
           staffId: emp.staff_id,
           maps,
-          jigeunTurns,
+          jigeunTurns: excelJigeunTurns,
           weekendHolidayTurns,
           visibility,
         });
@@ -727,7 +734,7 @@ export function AdminCalendar() {
             c.turn,
             c.isRest,
             c.isSubstituted,
-            jigeunTurns,
+            excelJigeunTurns,
             c.special,
             excelColors
           );
@@ -756,7 +763,8 @@ export function AdminCalendar() {
   const buildRequestRoster = (
     maps: MonthMaps,
     employees: Array<{ staff_id: number; staff_name: string }>,
-    visibility: ExcelTurnVisibility = {}
+    visibility: ExcelTurnVisibility = {},
+    turns: JigeunTurnSettings = jigeunTurns
   ) => {
     const roster = new Map<string, { 지근: string[]; 지휴: string[] }>();
     for (const emp of employees) {
@@ -772,7 +780,7 @@ export function AdminCalendar() {
           maps.displayByStaff
         );
         const displayTurn = maps.displayByStaff.get(key) ?? "";
-        const kind = getJigeunKind(displayTurn, jigeunTurns);
+        const kind = getJigeunKind(displayTurn, turns);
         const hideDesignatedTurn = kind === "day"
           ? visibility.hideDayTurn
           : kind === "night" && visibility.hideNightTurn;
@@ -818,6 +826,8 @@ export function AdminCalendar() {
       holidayTurnRules,
       excelHolidayTurnRules
     );
+    // 엑셀 전용 야간 지정근무(비면 화면 값).
+    const excelJigeunTurns = resolveExcelJigeunTurns(jigeunTurns, excelNightTurns);
     const [monthMaps, employees] = await Promise.all([
       Promise.all(monthValues.map((mv) => buildMonthMaps(mv, excelRules))),
       fetchExportEmployees(),
@@ -859,7 +869,7 @@ export function AdminCalendar() {
           const { cells, totals } = buildEmployeeMonthCells({
             staffId: emp.staff_id,
             maps,
-            jigeunTurns,
+            jigeunTurns: excelJigeunTurns,
             weekendHolidayTurns,
             visibility,
           });
@@ -885,7 +895,7 @@ export function AdminCalendar() {
               c.turn,
               c.isRest,
               c.isSubstituted,
-              jigeunTurns,
+              excelJigeunTurns,
               c.special,
               excelColors
             );
@@ -938,7 +948,12 @@ export function AdminCalendar() {
       headerRow.alignment = { horizontal: "center" };
 
       monthMaps.forEach((maps, mi) => {
-        const roster = buildRequestRoster(maps, posEmployees, visibility);
+        const roster = buildRequestRoster(
+          maps,
+          posEmployees,
+          visibility,
+          excelJigeunTurns
+        );
         const monthLabel = `${Number(monthValues[mi].slice(5, 7))}월`;
         const blockStart = ws.rowCount + 1;
 

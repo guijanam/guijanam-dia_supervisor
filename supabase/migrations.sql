@@ -782,3 +782,19 @@ create policy document_reads_update on public.document_reads
 -- ============================================================
 alter table public.app_settings
   add column if not exists excel_holiday_turn_rules text not null default '';
+
+-- ============================================================
+-- 28) 엑셀 전용 야간 지정근무 번호 ------------------------------
+--  화면(관리자·직원 달력)과 다운로드 근무표 엑셀(월간·분기)의 야간 지정근무
+--  번호를 따로 둔다. 형식은 jigeun_night_turns 와 같다(쉼표 구분).
+--  - 빈 문자열(기본값)이면 엑셀도 jigeun_night_turns 를 쓴다 — 설정 전에는
+--    기존과 같은 엑셀이 나온다.
+--  - 엑셀에서는 이 값이 지(야) 표기·배경색·휴무 합계에 모두 반영된다.
+--    그래서 값을 넣으면 엑셀 휴무합계가 화면·분기휴무 검증과 다를 수 있다.
+--  - 주간 지정근무(jigeun_day_turns)와 같은 번호는 저장 시 막는다.
+--  - 신청 관리 화면의 월간 신청현황 엑셀은 jigeun_night_turns 를 그대로 쓴다.
+--  - 승무소별 Supabase 프로젝트마다 앱 배포 전에 실행해야 한다(컬럼이 없으면
+--    관리자 화면의 설정 조회가 실패한다).
+-- ============================================================
+alter table public.app_settings
+  add column if not exists excel_jigeun_night_turns text not null default '';

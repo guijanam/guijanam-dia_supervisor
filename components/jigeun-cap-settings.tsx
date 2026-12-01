@@ -53,6 +53,8 @@ interface Props {
   holidayTurnRules: HolidayTurnRule[];
   // 다운로드 근무표 엑셀 전용 운휴대기 규칙. 비어 있으면 화면 규칙을 쓴다.
   excelHolidayTurnRules: HolidayTurnRule[];
+  // 다운로드 근무표 엑셀 전용 야간 지정근무 번호. 비어 있으면 화면 값을 쓴다.
+  excelNightTurns: string[];
   excelColors: ExcelFillColors;
   officeName: string;
   extraDeadline: string | null;
@@ -69,6 +71,7 @@ export function JigeunCapSettings({
   jigeunTurns,
   holidayTurnRules,
   excelHolidayTurnRules,
+  excelNightTurns,
   excelColors,
   officeName,
   extraDeadline,
@@ -93,6 +96,8 @@ export function JigeunCapSettings({
   const [draftNightTurnsText, setDraftNightTurnsText] = useState<string>(
     formatTurnsText(jigeunTurns.nightTurns)
   );
+  const [draftExcelNightTurnsText, setDraftExcelNightTurnsText] =
+    useState<string>(formatTurnsText(excelNightTurns));
   const [draftHolidayRulesText, setDraftHolidayRulesText] = useState<string>(
     formatHolidayTurnRulesText(holidayTurnRules)
   );
@@ -123,6 +128,7 @@ export function JigeunCapSettings({
       setDraftTurnsText(formatTurnsText(weekendHolidayTurns));
       setDraftDayTurnsText(formatTurnsText(jigeunTurns.dayTurns));
       setDraftNightTurnsText(formatTurnsText(jigeunTurns.nightTurns));
+      setDraftExcelNightTurnsText(formatTurnsText(excelNightTurns));
       setDraftHolidayRulesText(formatHolidayTurnRulesText(holidayTurnRules));
       setDraftExcelHolidayRulesText(
         formatHolidayTurnRulesText(excelHolidayTurnRules)
@@ -143,6 +149,7 @@ export function JigeunCapSettings({
     jigeunTurns,
     holidayTurnRules,
     excelHolidayTurnRules,
+    excelNightTurns,
     excelColors,
     officeName,
     extraDeadline,
@@ -185,6 +192,16 @@ export function JigeunCapSettings({
     );
     if (jigeunError) {
       setError(jigeunError);
+      return;
+    }
+    // 엑셀용 야간 지정근무도 주간 지정근무와 겹치면 지(주)/지(야) 판정이 모호해진다.
+    const normalizedExcelNightTurns = parseTurnsText(draftExcelNightTurnsText);
+    const excelJigeunError = validateJigeunTurns(
+      normalizedDayTurns,
+      normalizedExcelNightTurns
+    );
+    if (excelJigeunError) {
+      setError(`야간 지정근무(엑셀): ${excelJigeunError}`);
       return;
     }
 
@@ -255,6 +272,7 @@ export function JigeunCapSettings({
           weekend_holiday_turns: formatTurnsText(normalizedTurns),
           jigeun_day_turns: formatTurnsText(normalizedDayTurns),
           jigeun_night_turns: formatTurnsText(normalizedNightTurns),
+          excel_jigeun_night_turns: formatTurnsText(normalizedExcelNightTurns),
           holiday_turn_rules: formatHolidayTurnRulesText(
             normalizedHolidayRules
           ),
@@ -523,6 +541,8 @@ export function JigeunCapSettings({
               <div className="flex items-start gap-3">
                 <label className="w-24 text-sm font-medium pt-2 shrink-0">
                   야간 지정근무
+                  <br />
+                  (화면)
                 </label>
                 <Input
                   type="text"
@@ -535,8 +555,28 @@ export function JigeunCapSettings({
               </div>
               <p className="text-xs text-muted-foreground pl-[6.75rem]">
                 야간 지정근무로 표시할 근무번호를 쉼표로 구분해 입력하세요.
-                달력·엑셀에 <b>지(야)</b> 로 표시되며, 휴72는 <b>지(야)비</b> 로 표시됩니다. 두 칸 모두 요일/공휴일과
+                달력에 <b>지(야)</b> 로 표시되며(아래 엑셀 칸이 비어 있으면 엑셀에도 적용), 휴72는 <b>지(야)비</b> 로 표시됩니다. 두 칸 모두 요일/공휴일과
                 무관하게 적용되며, 같은 번호를 주간·야간에 함께 넣을 수 없습니다.
+              </p>
+              <div className="flex items-start gap-3 pt-2">
+                <label className="w-24 text-sm font-medium pt-2 shrink-0">
+                  야간 지정근무
+                  <br />
+                  (엑셀)
+                </label>
+                <Input
+                  type="text"
+                  className="h-9"
+                  placeholder="비워 두면 화면 값을 그대로 씁니다"
+                  value={draftExcelNightTurnsText}
+                  disabled={isSaving}
+                  onChange={(e) => setDraftExcelNightTurnsText(e.target.value)}
+                />
+              </div>
+              <p className="text-xs text-muted-foreground pl-[6.75rem]">
+                비워 두면 화면 값을 그대로 씁니다. 다운로드 근무표 엑셀(월간·분기)의
+                지(야) 표기·배경색·휴무합계에 적용됩니다. 주간 지정근무와 같은 번호는
+                넣을 수 없습니다.
               </p>
             </div>
 
@@ -640,6 +680,8 @@ export function JigeunCapSettings({
                 setDraftTurnsText(formatTurnsText(DEFAULT_WEEKEND_HOLIDAY_TURNS));
                 setDraftDayTurnsText("");
                 setDraftNightTurnsText("");
+                setDraftExcelNightTurnsText("");
+                setDraftExcelHolidayRulesText("");
                 setDraftHolidayRulesText(
                   formatHolidayTurnRulesText(DEFAULT_HOLIDAY_TURN_RULES)
                 );

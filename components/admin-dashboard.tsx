@@ -118,6 +118,7 @@ export function AdminDashboard() {
   const [excelHolidayTurnRules, setExcelHolidayTurnRules] = useState<
     HolidayTurnRule[]
   >(DEFAULT_HOLIDAY_TURN_RULES);
+  const [excelNightTurns, setExcelNightTurns] = useState<string[]>([]);
   const [excelColors, setExcelColors] = useState<ExcelFillColors>(
     DEFAULT_EXCEL_FILL_COLORS
   );
@@ -186,6 +187,7 @@ export function AdminDashboard() {
             jigeunTurns={jigeunTurns}
             holidayTurnRules={holidayTurnRules}
             excelHolidayTurnRules={excelHolidayTurnRules}
+            excelNightTurns={excelNightTurns}
             excelColors={excelColors}
             officeName={officeName}
             extraDeadline={extraDeadline}
@@ -293,6 +295,7 @@ export function AdminDashboard() {
                 setJigeunTurns(s.jigeunTurns);
                 setHolidayTurnRules(s.holidayTurnRules);
                 setExcelHolidayTurnRules(s.excelHolidayTurnRules);
+                setExcelNightTurns(s.excelNightTurns);
                 setExcelColors(s.excelColors);
                 setOfficeName(s.officeName);
                 setExtraDeadline(s.extraRequestDeadline);

@@ -106,6 +106,8 @@ export interface SettingsSnapshot {
   holidayTurnRules: HolidayTurnRule[];
   // 다운로드 근무표 엑셀 전용 운휴대기 규칙(설정 화면 표시용). 비면 화면 규칙 사용.
   excelHolidayTurnRules: HolidayTurnRule[];
+  // 다운로드 근무표 엑셀 전용 야간 지정근무(설정 화면 표시용). 비면 화면 값 사용.
+  excelNightTurns: string[];
   excelColors: ExcelFillColors;
   officeName: string;
   extraRequestDeadline: string | null;
@@ -194,7 +196,7 @@ export function RequestsPanel({
         fetchScheduleByRange(padded.start, padded.end),
         supabase
           .from("app_settings")
-          .select("jigeun_cap_weekday, jigeun_cap_saturday, jigeun_cap_sunday, jigeun_cap_holiday, request_freeze_date, weekend_holiday_turns, jigeun_day_turns, jigeun_night_turns, holiday_turn_rules, excel_holiday_turn_rules, excel_fill_colors, office_name, extra_request_deadline, extra_request_year, extra_request_quarter, auto_lottery_enabled, auto_lottery_done_for")
+          .select("jigeun_cap_weekday, jigeun_cap_saturday, jigeun_cap_sunday, jigeun_cap_holiday, request_freeze_date, weekend_holiday_turns, jigeun_day_turns, jigeun_night_turns, excel_jigeun_night_turns, holiday_turn_rules, excel_holiday_turn_rules, excel_fill_colors, office_name, extra_request_deadline, extra_request_year, extra_request_quarter, auto_lottery_enabled, auto_lottery_done_for")
           .eq("id", 1)
           .maybeSingle(),
         supabase
@@ -216,6 +218,7 @@ export function RequestsPanel({
         weekend_holiday_turns: string | null;
         jigeun_day_turns: string | null;
         jigeun_night_turns: string | null;
+        excel_jigeun_night_turns: string | null;
         holiday_turn_rules: string | null;
         excel_holiday_turn_rules: string | null;
         excel_fill_colors: string | null;
@@ -259,6 +262,7 @@ export function RequestsPanel({
         excelHolidayTurnRules: s
           ? parseHolidayTurnRulesText(s.excel_holiday_turn_rules)
           : DEFAULT_HOLIDAY_TURN_RULES,
+        excelNightTurns: s ? parseTurnsText(s.excel_jigeun_night_turns) : [],
         excelColors: parseExcelFillColorsText(s?.excel_fill_colors),
         officeName: s?.office_name ?? DEFAULT_OFFICE_NAME,
         extraRequestDeadline: s?.extra_request_deadline ?? null,

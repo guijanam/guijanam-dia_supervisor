@@ -101,7 +101,7 @@ test("월간·분기 실제 xlsx 다운로드에 선택한 표시 옵션을 전�
     const files = [];
     const run = exportFunction(quarterly ? "exportQuarterExcel" : "exportExcel", {
       ExcelJS, POSITIONS: ["기관사"], monthValue: "2026-10", quarterInfo: { year: 2026, quarter: 4 },
-      holidayTurnRules: [], excelHolidayTurnRules: [], resolveExcelHolidayTurnRules: require("../lib/types.ts").resolveExcelHolidayTurnRules, jigeunTurns: args.jigeunTurns, weekendHolidayTurns: [], excelColors: DEFAULT_EXCEL_FILL_COLORS,
+      holidayTurnRules: [], excelHolidayTurnRules: [], resolveExcelHolidayTurnRules: require("../lib/types.ts").resolveExcelHolidayTurnRules, jigeunTurns: args.jigeunTurns, excelNightTurns: [], resolveExcelJigeunTurns: require("../lib/types.ts").resolveExcelJigeunTurns, weekendHolidayTurns: [], excelColors: DEFAULT_EXCEL_FILL_COLORS,
       buildMonthMaps: async () => args.maps,
       fetchExportEmployees: async () => [{ staff_id: 1, staff_name: "테스트직원", employee_number: "00123", staff_position: "기관사" }],
       quarterMonths: () => ["10", "11", "12"].map((month) => ({ start: `2026-${month}-01` })),
@@ -178,7 +178,7 @@ test("월간·분기 근무표 엑셀은 엑셀용 운휴대기 규칙으로 근
       const run = exportFunction(quarterly ? "exportQuarterExcel" : "exportExcel", {
         ExcelJS, POSITIONS: ["기관사"], monthValue: "2026-10", quarterInfo: { year: 2026, quarter: 4 },
         holidayTurnRules: screenRules, excelHolidayTurnRules, resolveExcelHolidayTurnRules,
-        jigeunTurns: args.jigeunTurns, weekendHolidayTurns: [], excelColors: DEFAULT_EXCEL_FILL_COLORS,
+        jigeunTurns: args.jigeunTurns, excelNightTurns: [], resolveExcelJigeunTurns: require("../lib/types.ts").resolveExcelJigeunTurns, weekendHolidayTurns: [], excelColors: DEFAULT_EXCEL_FILL_COLORS,
         buildMonthMaps: async (_month, rules) => { received.push(rules); return args.maps; },
         fetchExportEmployees: async () => [],
         quarterMonths: () => ["10", "11", "12"].map((month) => ({ start: `2026-${month}-01` })),
@@ -189,5 +189,47 @@ test("월간·분기 근무표 엑셀은 엑셀용 운휴대기 규칙으로 근
       assert.ok(received.length > 0);
       for (const rules of received) assert.equal(rules, expected);
     }
+  }
+});
+
+test("엑셀용 야간 지정근무가 비면 화면 값을, 있으면 엑셀 값을 쓰고 주간은 화면 값을 유지한다", () => {
+  const { resolveExcelJigeunTurns } = require("../lib/types.ts");
+  const screen = { dayTurns: ["60~"], nightTurns: ["휴72"] };
+  assert.deepEqual(resolveExcelJigeunTurns(screen, []), screen);
+  assert.deepEqual(resolveExcelJigeunTurns(screen, ["58"]), { dayTurns: ["60~"], nightTurns: ["58"] });
+});
+
+test("월간·분기 근무표 엑셀은 엑셀용 야간 지정근무로 표기·배경색을 정한다", async () => {
+  const types = require("../lib/types.ts");
+  const { monthRestTotal } = require("../lib/schedule-excel.ts");
+  const { getTurnExcelFill, getDayName, getDayExcelColor } = require("../lib/schedule-utils.ts");
+  const screen = { dayTurns: ["60~"], nightTurns: ["휴72"] };
+  for (const quarterly of [false, true]) {
+    const files = [];
+    const rosterTurns = [];
+    const run = exportFunction(quarterly ? "exportQuarterExcel" : "exportExcel", {
+      ExcelJS, POSITIONS: ["기관사"], monthValue: "2026-10", quarterInfo: { year: 2026, quarter: 4 },
+      holidayTurnRules: [], excelHolidayTurnRules: [], resolveExcelHolidayTurnRules: types.resolveExcelHolidayTurnRules,
+      jigeunTurns: screen, excelNightTurns: ["58"], resolveExcelJigeunTurns: types.resolveExcelJigeunTurns,
+      weekendHolidayTurns: [], excelColors: types.DEFAULT_EXCEL_FILL_COLORS,
+      buildMonthMaps: async () => args.maps,
+      fetchExportEmployees: async () => [{ staff_id: 1, staff_name: "테스트직원", employee_number: "00123", staff_position: "기관사" }],
+      quarterMonths: () => ["10", "11", "12"].map((month) => ({ start: `2026-${month}-01` })),
+      buildEmployeeMonthCells, monthRestTotal, getDayName, getDayExcelColor, getTurnExcelFill,
+      buildRequestRoster: (_maps, _employees, _visibility, turns) => { rosterTurns.push(turns); return new Map(); },
+      downloadWorkbook: async (wb) => {
+        const loaded = new ExcelJS.Workbook();
+        await loaded.xlsx.load(await wb.xlsx.writeBuffer());
+        files.push(loaded);
+      },
+    });
+    await run();
+    const ws = files[0].getWorksheet("기관사");
+    const column = quarterly ? 5 : 3;
+    // 휴72는 화면에서만 야간 지정근무, 58은 엑셀에서만 야간 지정근무.
+    assert.equal(ws.getCell(2, column + 1).value, "휴72");
+    assert.equal(ws.getCell(2, column + 3).value, "58 지(야)");
+    assert.equal(ws.getCell(2, column + 3).fill.fgColor.argb, types.DEFAULT_EXCEL_FILL_COLORS.designated);
+    if (quarterly) for (const turns of rosterTurns) assert.deepEqual(turns, { dayTurns: ["60~"], nightTurns: ["58"] });
   }
 });

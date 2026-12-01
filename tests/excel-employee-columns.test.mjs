@@ -83,7 +83,7 @@ for (const quarterly of [false, true]) {
     let workbook;
     const run = exportFunction("components/admin-calendar.tsx", quarterly ? "exportQuarterExcel" : "exportExcel", {
       ExcelJS, POSITIONS: ["기관사"], monthValue: "2026-10", quarterInfo: { year: 2026, quarter: 4 },
-      holidayTurnRules: [], excelHolidayTurnRules: [], resolveExcelHolidayTurnRules: (screen, excel) => (excel.length ? excel : screen), jigeunTurns: {}, weekendHolidayTurns: [], excelColors: {},
+      holidayTurnRules: [], excelHolidayTurnRules: [], resolveExcelHolidayTurnRules: (screen, excel) => (excel.length ? excel : screen), jigeunTurns: {}, excelNightTurns: [], resolveExcelJigeunTurns: (screen) => screen, weekendHolidayTurns: [], excelColors: {},
       buildMonthMaps: async (month) => makeMaps(month), fetchExportEmployees: async () => [employee],
       quarterMonths: () => ["10", "11", "12"].map((m) => ({ start: `2026-${m}-01` })),
       buildEmployeeMonthCells: () => ({ cells, totals: 2 }), monthRestTotal: (totals) => totals,
