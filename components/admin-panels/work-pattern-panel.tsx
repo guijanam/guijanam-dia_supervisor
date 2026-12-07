@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
-import type { WorkPattern } from "@/lib/types";
+import type { WorkPattern, DiaTurnsSlot } from "@/lib/types";
 import { DEFAULT_OFFICE_NAME } from "@/lib/types";
 import {
   type ElementOp,
@@ -13,6 +13,8 @@ import {
   validateElementValue,
   shiftFormatWarning,
   findBrokenAnchors,
+  parsePgArray,
+  toPgArray,
 } from "@/lib/work-pattern";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
@@ -36,6 +38,8 @@ import {
 
 interface PatternRow extends WorkPattern {
   userCount: number;
+  // 사용 직원의 직책별 인원. 예) "기관사 140명"
+  positionSummary: string;
 }
 
 interface AnchorRow extends PatternAnchor {
@@ -43,8 +47,17 @@ interface AnchorRow extends PatternAnchor {
 }
 
 const MAX_NAMES = 10;
+const SLOTS: DiaTurnsSlot[] = [1, 2];
 
-// 교번 목록을 거르는 승무소명 접두사는 app_settings.office_name 에서 읽는다
+const slotColumn = (slot: DiaTurnsSlot) => `dia_turns${slot}` as const;
+
+// 선택 키 `${office_name}|${slot}` → 조회 조건
+function parsePatternId(id: string): { office: string; slot: DiaTurnsSlot } {
+  const at = id.lastIndexOf("|");
+  return { office: id.slice(0, at), slot: Number(id.slice(at + 1)) as DiaTurnsSlot };
+}
+
+// 교번 목록을 거르는 승무소명은 app_settings.office_name 에서 읽는다
 // (예전에는 '동대문승무소' 가 여기 하드코딩되어 있어 다른 승무소 배포에서
 //  목록이 조용히 비었다 — migrations.sql 섹션 20 참고).
 //
@@ -52,6 +65,10 @@ const MAX_NAMES = 10;
 // 그 승무소 직원 전원의 근무표가 밀리므로, 표시가 아니라 조회 단계에서
 // 걸러낸다. 승무소별 Supabase 프로젝트가 분리된 정상 구조에서는 섞일 일이
 // 없으므로 office_name 을 비워두면 필터 없이 전체가 보인다.
+//
+// 교번은 office 행마다 dia_turns1/2 두 칸으로 고정이라 생성·삭제·이름변경은
+// 없다. 같은 배열을 seungmuso-dia-manager 도 편집하므로, 저장 직전 재조회
+// 비교(낙관적 동시성)가 그쪽 수정도 함께 잡아낸다.
 
 // 앵커 소실 경고 문구: 이름 10명까지 + 외 N명
 function formatNames(names: string[]): string {
@@ -80,11 +97,6 @@ export function WorkPatternPanel() {
   const [pendingOp, setPendingOp] = useState<ElementOp | null>(null);
   const [draftOp, setDraftOp] = useState<ElementOp | null>(null);
   const [elementDraft, setElementDraft] = useState("");
-  const [nameDialog, setNameDialog] = useState<{
-    mode: "create" | "rename";
-    value: string;
-  } | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<PatternRow | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -93,11 +105,11 @@ export function WorkPatternPanel() {
   const selected = patterns.find((p) => p.id === selectedId) ?? null;
 
   // 교번 목록 + 교번별 사용 직원 수 + 승무소명.
-  // coworker_list 전체(약 284행)를 한 번 읽어 클라이언트에서 집계한다.
+  // coworker_list 전체(약 300행)를 한 번 읽어 클라이언트에서 집계한다.
   // 교번마다 count 를 왕복하는 것보다 싸고 새 RPC/뷰가 필요 없다.
   //
-  // 접두사를 먼저 읽어야 목록 조회 필터를 정할 수 있으므로 설정 조회만
-  // 선행시키고, 나머지 둘은 종전대로 병렬로 받는다(왕복 1회 추가).
+  // 승무소명을 먼저 읽어야 목록 조회 필터를 정할 수 있으므로 설정 조회만
+  // 선행시키고, 나머지 둘은 병렬로 받는다(왕복 1회 추가).
   const loadPatterns = useCallback(async () => {
     const setRes = await supabase
       .from("app_settings")
@@ -109,29 +121,55 @@ export function WorkPatternPanel() {
       ((setRes.data as { office_name: string | null } | null)?.office_name ??
         DEFAULT_OFFICE_NAME).trim();
 
-    // 접두사가 비어 있으면 필터를 걸지 않는다(한 DB = 한 승무소인 경우).
-    let patQuery = supabase
-      .from("work_patterns")
-      .select("id, pattern_name, shift_types, created_at");
-    if (prefix) patQuery = patQuery.like("pattern_name", `${prefix}%`);
+    // 승무소명이 비어 있으면 필터를 걸지 않는다(한 DB = 한 승무소인 경우).
+    let officeQuery = supabase
+      .from("office")
+      .select("office_name, dia_turns1, dia_turns2");
+    if (prefix) officeQuery = officeQuery.eq("office_name", prefix);
 
-    const [patRes, cwRes] = await Promise.all([
-      patQuery.order("pattern_name", { ascending: true }),
-      supabase.from("coworker_list").select("pattern_id"),
+    const [officeRes, cwRes] = await Promise.all([
+      officeQuery.order("office_name", { ascending: true }),
+      supabase
+        .from("coworker_list")
+        .select("office_name, dia_turns_slot, staff_position"),
     ]);
-    if (patRes.error) throw patRes.error;
+    if (officeRes.error) throw officeRes.error;
     if (cwRes.error) throw cwRes.error;
 
-    const counts = new Map<string, number>();
-    for (const row of (cwRes.data ?? []) as { pattern_id: string | null }[]) {
-      if (!row.pattern_id) continue;
-      counts.set(row.pattern_id, (counts.get(row.pattern_id) ?? 0) + 1);
+    // 교번 키별 직책 → 인원
+    const usage = new Map<string, Map<string, number>>();
+    for (const row of (cwRes.data ?? []) as {
+      office_name: string | null;
+      dia_turns_slot: number | null;
+      staff_position: string | null;
+    }[]) {
+      if (!row.office_name || !row.dia_turns_slot) continue;
+      const key = `${row.office_name}|${row.dia_turns_slot}`;
+      const byPos = usage.get(key) ?? new Map<string, number>();
+      const pos = row.staff_position?.trim() || "직책없음";
+      byPos.set(pos, (byPos.get(pos) ?? 0) + 1);
+      usage.set(key, byPos);
     }
-    const rows = ((patRes.data ?? []) as WorkPattern[]).map<PatternRow>((p) => ({
-      ...p,
-      shift_types: p.shift_types ?? [],
-      userCount: counts.get(p.id) ?? 0,
-    }));
+
+    const rows: PatternRow[] = [];
+    for (const o of (officeRes.data ?? []) as Record<string, unknown>[]) {
+      const office = String(o.office_name);
+      for (const slot of SLOTS) {
+        const id = `${office}|${slot}`;
+        const byPos = usage.get(id) ?? new Map<string, number>();
+        rows.push({
+          id,
+          office_name: office,
+          slot,
+          pattern_name: `${office} 교번${slot}`,
+          shift_types: parsePgArray(o[slotColumn(slot)]),
+          userCount: [...byPos.values()].reduce((a, b) => a + b, 0),
+          positionSummary: [...byPos.entries()]
+            .map(([pos, n]) => `${pos} ${n}명`)
+            .join(" · "),
+        });
+      }
+    }
     return { rows, prefix };
   }, []);
 
@@ -167,10 +205,12 @@ export function WorkPatternPanel() {
     (async () => {
       setAnchorsLoading(true);
       try {
+        const { office, slot } = parsePatternId(selectedId);
         const { data, error: aErr } = await supabase
           .from("coworker_list")
           .select("staff_id, staff_name, staff_position, reference_shift")
-          .eq("pattern_id", selectedId);
+          .eq("office_name", office)
+          .eq("dia_turns_slot", slot);
         if (aErr) throw aErr;
         if (active) setAnchors((data ?? []) as AnchorRow[]);
       } catch (err) {
@@ -231,14 +271,16 @@ export function WorkPatternPanel() {
     setBusy(true);
     setError(null);
     try {
+      const { office, slot } = parsePatternId(selectedId);
+      const column = slotColumn(slot);
       const { data: fresh, error: rErr } = await supabase
-        .from("work_patterns")
-        .select("shift_types")
-        .eq("id", selectedId)
+        .from("office")
+        .select(column)
+        .eq("office_name", office)
         .single();
       if (rErr) throw rErr;
 
-      const freshArr = ((fresh?.shift_types ?? []) as string[]).map(String);
+      const freshArr = parsePgArray((fresh as Record<string, unknown>)[column]);
       // 다른 관리자가 먼저 수정했으면 덮어쓰지 않는다
       if (snapshot === null || freshArr.join("\u0000") !== snapshot.join("\u0000")) {
         setPatterns((prev) =>
@@ -257,9 +299,9 @@ export function WorkPatternPanel() {
       // 화면 사본이 아니라 서버에서 방금 읽은 배열에 연산을 적용해 쓴다
       const nextArr = applyElementOp(freshArr, op);
       const { error: uErr } = await supabase
-        .from("work_patterns")
-        .update({ shift_types: nextArr })
-        .eq("id", selectedId);
+        .from("office")
+        .update({ [column]: toPgArray(nextArr) })
+        .eq("office_name", office);
       if (uErr) throw uErr;
 
       setPatterns((prev) =>
@@ -318,106 +360,6 @@ export function WorkPatternPanel() {
     requestOp(op);
   };
 
-  // ---- 교번 단위 CRUD ----
-  const nameTrimmed = nameDialog?.value.trim() ?? "";
-  const nameError = (() => {
-    if (!nameDialog) return null;
-    if (!nameTrimmed) return "교번 이름을 입력하세요.";
-    // 접두사 필터가 걸려 있으면, 접두사 없는 이름은 저장 직후 목록에서
-    // 사라져 다시 편집할 수 없게 되므로 미리 막는다.
-    // 필터가 없으면(승무소명 미설정) 이 제약도 걸지 않는다.
-    if (officePrefix && !nameTrimmed.startsWith(officePrefix))
-      return `교번 이름은 "${officePrefix}" 으로 시작해야 합니다.`;
-    const dup = patterns.some(
-      (p) =>
-        p.pattern_name.trim().toLowerCase() === nameTrimmed.toLowerCase() &&
-        !(nameDialog.mode === "rename" && p.id === selectedId)
-    );
-    if (dup) return "같은 이름의 교번이 이미 있습니다.";
-    return null;
-  })();
-
-  const saveName = async () => {
-    if (!nameDialog || nameError) return;
-    setBusy(true);
-    setError(null);
-    try {
-      if (nameDialog.mode === "create") {
-        const { data, error: iErr } = await supabase
-          .from("work_patterns")
-          .insert({ pattern_name: nameTrimmed, shift_types: [] })
-          .select("id, pattern_name, shift_types, created_at")
-          .single();
-        if (iErr) throw iErr;
-        const row: PatternRow = {
-          ...(data as WorkPattern),
-          shift_types: (data as WorkPattern).shift_types ?? [],
-          userCount: 0,
-        };
-        setPatterns((prev) => [row, ...prev]);
-        setSelectedId(row.id);
-        setSnapshot(row.shift_types);
-        setDone(`교번 "${nameTrimmed}" 을 만들었습니다. 근무순서를 추가하세요.`);
-      } else {
-        if (!selectedId) return;
-        const { error: uErr } = await supabase
-          .from("work_patterns")
-          .update({ pattern_name: nameTrimmed })
-          .eq("id", selectedId);
-        if (uErr) throw uErr;
-        setPatterns((prev) =>
-          prev.map((p) =>
-            p.id === selectedId ? { ...p, pattern_name: nameTrimmed } : p
-          )
-        );
-        setDone(`교번 이름을 "${nameTrimmed}" 으로 변경했습니다.`);
-      }
-      setNameDialog(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "저장 실패");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const doDeletePattern = async () => {
-    if (!deleteTarget) return;
-    setBusy(true);
-    setError(null);
-    try {
-      // 캐시된 사용 직원 수가 낡을 수 있으니 삭제 직전 서버에서 재확인
-      const { count, error: cErr } = await supabase
-        .from("coworker_list")
-        .select("staff_id", { count: "exact", head: true })
-        .eq("pattern_id", deleteTarget.id);
-      if (cErr) throw cErr;
-      if ((count ?? 0) > 0) {
-        setError(
-          `이 교번을 사용하는 직원이 ${count}명 있어 삭제할 수 없습니다. 직원을 다른 교번으로 먼저 옮기세요.`
-        );
-        setDeleteTarget(null);
-        return;
-      }
-      const { error: dErr } = await supabase
-        .from("work_patterns")
-        .delete()
-        .eq("id", deleteTarget.id);
-      if (dErr) throw dErr;
-      const name = deleteTarget.pattern_name;
-      setPatterns((prev) => prev.filter((p) => p.id !== deleteTarget.id));
-      if (selectedId === deleteTarget.id) {
-        setSelectedId(null);
-        setSnapshot(null);
-      }
-      setDeleteTarget(null);
-      setDone(`교번 "${name}" 을 삭제했습니다.`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "삭제 실패");
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const copyOrder = async () => {
     if (!selected) return;
     try {
@@ -432,8 +374,9 @@ export function WorkPatternPanel() {
     <div className="flex flex-1 flex-col min-w-0 gap-5 p-4 overflow-auto sm:p-6">
       <div className="border-b pb-4">
         <p className="text-sm text-muted-foreground">
-          {officePrefix ? `${officePrefix} ` : ""}기관사·차장의 근무순서(교번)를
-          관리합니다. 근무순서는{" "}
+          {officePrefix ? `${officePrefix} ` : ""}교번1·교번2의 근무순서를
+          관리합니다. 직원이 어느 교번을 쓰는지는 직원 정보의 교번 번호로
+          정해집니다. 근무순서는{" "}
           <b>순서 자체가 근무표를 만듭니다</b> — 칸을 삽입·삭제·이동하면 이 교번을
           쓰는 직원 전원의 근무표가 이후로 한 칸씩 밀립니다. 되돌리기가 없으니
           위험한 편집 전에는 &quot;현재 순서 복사&quot;로 백업하세요.
@@ -503,19 +446,6 @@ export function WorkPatternPanel() {
         >
           인원 {sortBy === "count" ? (sortAsc ? "↑" : "↓") : ""}
         </Button>
-        <Button
-          type="button"
-          size="sm"
-          className="h-9 gap-1"
-          onClick={() =>
-            setNameDialog({
-              mode: "create",
-              value: officePrefix ? `${officePrefix}(` : "",
-            })
-          }
-        >
-          <Plus className="h-4 w-4" />새 교번
-        </Button>
       </div>
 
       {/* 교번 목록 */}
@@ -546,7 +476,7 @@ export function WorkPatternPanel() {
                 {p.shift_types.length}칸 ·{" "}
                 {p.userCount > 0 ? (
                   <span className="text-foreground font-medium">
-                    {p.userCount}명 사용중
+                    {p.positionSummary} 사용중
                   </span>
                 ) : (
                   "미사용"
@@ -576,29 +506,6 @@ export function WorkPatternPanel() {
               >
                 <Copy className="h-3.5 w-3.5" />
                 현재 순서 복사
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  setNameDialog({
-                    mode: "rename",
-                    value: selected.pattern_name,
-                  })
-                }
-              >
-                이름 변경
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setError(null);
-                  setDone(null);
-                  setDeleteTarget(selected);
-                }}
-              >
-                삭제
               </Button>
             </div>
           </div>
@@ -822,129 +729,6 @@ export function WorkPatternPanel() {
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "변경"}
               </Button>
             </div>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* 교번 이름 모달 (생성 / 이름변경) */}
-      <Dialog
-        open={nameDialog !== null}
-        onOpenChange={(o) => {
-          if (!o && !busy) setNameDialog(null);
-        }}
-      >
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>
-              {nameDialog?.mode === "create" ? "새 교번 만들기" : "교번 이름 변경"}
-            </DialogTitle>
-            <DialogDescription>
-              {nameDialog?.mode === "create"
-                ? "빈 근무순서로 교번을 만듭니다. 만든 뒤 칸을 추가하세요."
-                : "이름만 바꿉니다. 근무표 계산에는 영향이 없습니다."}
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="flex flex-col gap-3">
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="font-medium">교번 이름</span>
-              <Input
-                type="text"
-                autoFocus
-                value={nameDialog?.value ?? ""}
-                disabled={busy}
-                placeholder={`예) ${officePrefix || "○○승무소"}(기관사)`}
-                onChange={(e) =>
-                  setNameDialog((prev) =>
-                    prev ? { ...prev, value: e.target.value } : prev
-                  )
-                }
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !nameError) void saveName();
-                }}
-                className="h-9"
-              />
-            </label>
-            {nameError && nameTrimmed.length > 0 && (
-              <p className="text-destructive text-xs font-medium">{nameError}</p>
-            )}
-            <div className="grid grid-cols-2 gap-2 pt-1">
-              <Button
-                variant="outline"
-                disabled={busy}
-                onClick={() => setNameDialog(null)}
-              >
-                취소
-              </Button>
-              <Button
-                onClick={saveName}
-                disabled={busy || nameError !== null}
-              >
-                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "저장"}
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* 교번 삭제 모달 — 사용 중이면 파괴 버튼을 아예 렌더하지 않는다 */}
-      <Dialog
-        open={deleteTarget !== null}
-        onOpenChange={(o) => {
-          if (!o && !busy) setDeleteTarget(null);
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="text-destructive">교번 삭제</DialogTitle>
-            <DialogDescription>
-              <span className="font-semibold text-foreground">
-                {deleteTarget?.pattern_name}
-              </span>
-              {deleteTarget && deleteTarget.userCount > 0
-                ? " 을 삭제할 수 없습니다."
-                : " 을 삭제합니다. 되돌릴 수 없습니다."}
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="flex flex-col gap-3 text-sm">
-            {deleteTarget && deleteTarget.userCount > 0 ? (
-              <>
-                <div className="rounded-md border border-destructive/50 bg-destructive/10 p-2 text-xs">
-                  <p className="font-semibold text-destructive">
-                    이 교번을 사용하는 직원 {deleteTarget.userCount}명
-                  </p>
-                  {anchors.length > 0 && (
-                    <p className="text-destructive">
-                      {formatNames(anchors.map((a) => a.staff_name))}
-                    </p>
-                  )}
-                </div>
-                <p className="text-muted-foreground">
-                  직원을 다른 교번으로 먼저 옮긴 뒤 삭제하세요.
-                </p>
-                <Button variant="outline" onClick={() => setDeleteTarget(null)}>
-                  닫기
-                </Button>
-              </>
-            ) : (
-              <div className="grid grid-cols-2 gap-2">
-                <Button
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => setDeleteTarget(null)}
-                >
-                  취소
-                </Button>
-                <Button
-                  variant="destructive"
-                  disabled={busy}
-                  onClick={doDeletePattern}
-                >
-                  {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "삭제"}
-                </Button>
-              </div>
-            )}
           </div>
         </DialogContent>
       </Dialog>

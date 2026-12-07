@@ -100,8 +100,8 @@ export interface AppSettings {
 //  - closed : 그 외 전부 차단.
 export type RequestPhase = "open" | "extra" | "closed";
 
-// 승무소명. 교번(work_patterns) 이름의 접두사로 쓰여 이 승무소 교번만
-// 목록에 보이게 거른다. 빈 문자열이면 필터를 걸지 않고 전체를 보여준다 —
+// 승무소명. office.office_name 과 일치하는 승무소의 교번만 목록에 보이게
+// 거른다. 빈 문자열이면 필터를 걸지 않고 전체를 보여준다 —
 // 승무소별 Supabase 프로젝트가 분리되어 한 DB 에 한 승무소 교번만 있는
 // 정상 구조에서는 비워두는 것이 맞다(migrations.sql 섹션 20 참고).
 export const DEFAULT_OFFICE_NAME = "";
@@ -488,14 +488,18 @@ export interface DocumentVoteWithEmployee extends DocumentVote {
   employee: Pick<Employee, "staff_name" | "staff_position"> | null;
 }
 
-// 교번(근무순서) 패턴. work_patterns 테이블.
+// 교번(근무순서). office 테이블의 dia_turns1 / dia_turns2 한 칸.
+// 직원은 coworker_list.office_name + dia_turns_slot 으로 이 중 하나를 쓴다.
 // shift_types 는 순서가 의미를 갖는 배열이다: get_schedule_by_range RPC 가
 // 직원의 기준 근무번호(reference_shift)가 이 배열의 어느 인덱스인지 찾아,
 // 하루에 한 칸씩 전진하며 순환시켜 근무표를 만든다.
 // → 원소 삽입/삭제/이동은 이 교번을 쓰는 전 직원의 근무표를 밀어버린다.
+export type DiaTurnsSlot = 1 | 2;
+
 export interface WorkPattern {
-  id: string;
-  pattern_name: string;
+  id: string; // `${office_name}|${slot}` — 화면 선택용 키
+  office_name: string;
+  slot: DiaTurnsSlot;
+  pattern_name: string; // 표시용: "동대문승무소 교번1"
   shift_types: string[];
-  created_at: string;
 }

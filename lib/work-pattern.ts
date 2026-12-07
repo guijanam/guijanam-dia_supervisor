@@ -1,8 +1,10 @@
-// 교번(work_patterns.shift_types) 배열 편집 유틸.
+// 교번(office.dia_turns1 / dia_turns2) 배열 편집 유틸.
 //
-// shift_types 는 순서가 의미를 갖는다. get_schedule_by_range RPC 는 직원의
-// 기준 근무번호(reference_shift)가 배열의 어느 인덱스인지 찾아, 기준일부터
-// 하루에 한 칸씩 전진·순환시켜 근무표를 만든다. 따라서
+// 직원은 coworker_list.office_name + dia_turns_slot(1|2) 으로 자기 소속의
+// dia_turns1/2 중 하나를 가리킨다. 배열은 순서가 의미를 갖는다.
+// get_schedule_by_range RPC 는 직원의 기준 근무번호(reference_shift)가
+// 배열의 어느 인덱스인지 찾아, 기준일부터 하루에 한 칸씩 전진·순환시켜
+// 근무표를 만든다. 따라서
 //   - 원소 삽입/삭제/이동 → 그 교번을 쓰는 전 직원의 근무표가 이후로 밀린다.
 //   - 원소 이름만 변경    → 순환 중 그 한 칸만 바뀐다.
 //   - 어떤 직원의 reference_shift 가 배열에서 사라지면 그 직원의 근무표는
@@ -10,6 +12,47 @@
 // 이 파일은 순수 함수만 둔다(React·Supabase 의존 없음).
 
 import { isValidShift } from "@/lib/reference";
+
+// office.dia_turns* 는 text[] 가 아니라 text 컬럼에 Postgres 배열 리터럴
+// ("{73,73~,휴1}") 을 문자열로 담는다. RPC 가 ::text[] 로 캐스팅하므로
+// 쓸 때도 같은 형식이어야 한다. 따옴표로 감싼 원소("a,b")도 해석한다.
+export function parsePgArray(value: unknown): string[] {
+  if (Array.isArray(value)) return value.map(String);
+  if (typeof value !== "string") return [];
+  const s = value.trim();
+  if (!s.startsWith("{") || !s.endsWith("}")) return [];
+  const body = s.slice(1, -1);
+  const out: string[] = [];
+  let i = 0;
+  while (i < body.length) {
+    while (body[i] === " ") i++;
+    let item = "";
+    if (body[i] === '"') {
+      i++;
+      while (i < body.length && body[i] !== '"') {
+        if (body[i] === "\\") i++;
+        item += body[i] ?? "";
+        i++;
+      }
+      i++; // 닫는 따옴표
+    } else {
+      while (i < body.length && body[i] !== ",") item += body[i++];
+      item = item.trim();
+    }
+    if (item !== "") out.push(item);
+    while (i < body.length && body[i] !== ",") i++;
+    i++; // 쉼표
+  }
+  return out;
+}
+
+export function toPgArray(values: string[]): string {
+  const quote = (v: string) =>
+    v === "" || /[{},"\\\s]/.test(v) || v.toUpperCase() === "NULL"
+      ? `"${v.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`
+      : v;
+  return `{${values.map(quote).join(",")}}`;
+}
 
 export type ElementOp =
   | { kind: "rename"; index: number; value: string }
