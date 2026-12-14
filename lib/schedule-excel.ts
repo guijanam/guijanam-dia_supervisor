@@ -206,12 +206,16 @@ export function buildEmployeeMonthCells(args: {
     const hideDesignatedTurn = kind === "day"
       ? visibility.hideDayTurn
       : kind === "night" && visibility.hideNightTurn;
+    // 주말·공휴일 운휴(집계와 같은 기준)인 원래 번호는 '운휴31' 처럼 적는다.
+    // 평일의 같은 번호는 운휴가 아니므로 그대로 둔다. 표기만 바꾸고
+    // 집계·배경색(turn 필드)은 원래 번호 그대로다.
+    const rawText = isWeekendTurn ? `운휴${rawTurn}` : rawTurn;
     // '안보임'은 원래 번호만 숨긴다. 지정근무 배지·대치근무·신청은 남긴다.
     const turnText = hideDesignatedTurn
       ? ""
       : substituted
-        ? visibility.hideOriginalHolidayTurn ? substituted : `${rawTurn}\n${substituted}`
-        : turn;
+        ? visibility.hideOriginalHolidayTurn ? substituted : `${rawText}\n${substituted}`
+        : isWeekendTurn ? rawText ?? turn : turn;
     // 지휴 신청 칸은 운휴대기와 같은 방식으로 원래근무(윗줄)/지휴(아랫줄)
     // 두 줄로 적는다. 지근 신청 칸은 근무번호 없이 '지정(주)'만 적는다
     // (예: 휴11(지근) → 지정(주)). 엑셀 표기만 바꾸고 집계·배경색은 그대로다.
