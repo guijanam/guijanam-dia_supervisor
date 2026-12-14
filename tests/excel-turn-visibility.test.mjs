@@ -54,6 +54,28 @@ test("엑셀 안보임은 주간·야간·운휴대기 원래 번호만 숨기�
   }
 });
 
+test("엑셀은 주말·공휴일 운휴 번호 앞에 '운휴'를 붙이고 평일 같은 번호와 집계·색상 판정은 그대로 둔다", () => {
+  // 10-01(목) 평일, 10-02(금) 공휴일, 10-03(토), 10-04(일, 운휴대기 치환)
+  const d = ["2026-10-01", "2026-10-02", "2026-10-03", "2026-10-04"];
+  const regular = ["31", "31", "32", "33"];
+  const display = ["31", "31", "32", "휴77"];
+  const result = buildEmployeeMonthCells({
+    staffId: 1,
+    maps: {
+      dates: d,
+      regularByStaff: new Map(d.map((x, i) => [`1|${x}`, regular[i]])),
+      displayByStaff: new Map(d.map((x, i) => [`1|${x}`, display[i]])),
+      specialByStaff: new Map([["1|2026-10-03", "지휴"]]),
+      holidaySet: new Set(["2026-10-02"]),
+    },
+    jigeunTurns: { dayTurns: [], nightTurns: [] },
+    weekendHolidayTurns: ["31", "32", "33"],
+  });
+  assert.deepEqual(result.cells.map((c) => c.text), ["31", "운휴31", "운휴32\n지휴", "운휴33\n휴77"]);
+  assert.deepEqual(result.cells.map((c) => c.turn), display);
+  assert.equal(result.totals.weekendTurnCount, 3);
+});
+
 function exportFunction(name, deps) {
   const file = "components/admin-calendar.tsx";
   const source = readFileSync(path.join(root, file), "utf8");
